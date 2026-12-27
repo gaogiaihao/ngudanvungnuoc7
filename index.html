@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Đại Hải Trình Câu Cá 3D</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { overflow: hidden; background: #0a192f; color: white; }
+        #canvas-container { position: fixed; inset: 0; z-index: 1; }
+        .overlay {
+            position: relative; z-index: 10; height: 100vh;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: radial-gradient(circle, rgba(0,0,0,0.15) 0%, rgba(0,15,35,0.75) 100%);
+            text-align: center; padding: 20px;
+        }
+        h1 {
+            font-size: 4rem; text-transform: uppercase; letter-spacing: 4px;
+            background: linear-gradient(to bottom, #ffffff, #4fc3f7);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: transparent;
+            text-shadow: 0 10px 30px rgba(0,180,255,0.4); margin-bottom: 10px;
+        }
+        .subtitle { font-size: 1.2rem; color: #b3e5fc; margin-bottom: 40px; max-width: 600px; }
+        .stats-box {
+            background: rgba(13, 35, 65, 0.85); border: 1px solid #4fc3f7;
+            padding: 15px 30px; border-radius: 12px; margin-bottom: 30px;
+            display: flex; gap: 30px; font-size: 1.1rem; box-shadow: 0 8px 25px rgba(0,0,0,0.5);
+        }
+        .stats-box span b { color: #ffd54f; }
+        .btn-group { display: flex; gap: 20px; }
+        button {
+            padding: 16px 40px; font-size: 1.2rem; font-weight: bold; border: none; border-radius: 50px;
+            cursor: pointer; transition: all 0.25s ease; text-transform: uppercase; letter-spacing: 1px;
+        }
+        .btn-play {
+            background: linear-gradient(45deg, #00c853, #64dd17); color: #00251a;
+            box-shadow: 0 0 25px rgba(100, 221, 23, 0.5);
+        }
+        .btn-play:hover { transform: translateY(-4px) scale(1.05); box-shadow: 0 0 35px rgba(100, 221, 23, 0.8); }
+        .btn-reset {
+            background: rgba(255, 255, 255, 0.15); color: #ffcdd2; border: 1px solid #ef5350;
+        }
+        .btn-reset:hover { background: #ef5350; color: white; }
+    </style>
+    <script src="https://cloudflare.com"></script>
+
+    <script src="state.js"></script>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div class="overlay">
+        <h1>Đại Hải Trình 3D</h1>
+        <p class="subtitle">Chinh phục 7 vùng biển sâu, đấu trí cùng thủy quái khổng lồ và rèn dao cạo vảy kiếm tiền tỷ!</p>
+        
+        <div class="stats-box" id="player-summary"></div>
+
+        <div class="btn-group">
+            <button class="btn-play" onclick="location.href='ocean.html'">⛵ Ra Khơi Ngay</button>
+            <button class="btn-reset" onclick="if(confirm('Chơi lại từ đầu?')) resetGameState()">🔄 Chơi Mới</button>
+        </div>
+    </div>
+
+    <script>
+        const state = getGameState();
+        document.getElementById("player-summary").innerHTML = `
+            <span>💰 Tiền: <b>$${state.money}</b></span>
+            <span>🌊 Vùng hiện tại: <b>Vùng ${state.zone}/7</b></span>
+            <span>🔪 Dao: <b>${KNIVES[state.knifeLevel - 1].name}</b></span>
+            <span>🐟 Khoang cá: <b>${state.inventory.length} con</b></span>
+        `;
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0a192f, 0.015);
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 6, 16);
+        camera.lookAt(0, 1, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById("canvas-container").appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xfff59d, 1.2);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        const waterGeo = new THREE.PlaneGeometry(120, 120, 40, 40);
+        waterGeo.rotateX(-Math.PI / 2);
+        const waterMat = new THREE.MeshPhongMaterial({ color: 0x0288d1, shininess: 90, flatShading: true });
+        const water = new THREE.Mesh(waterGeo, waterMat);
+        scene.add(water);
+
+        const boat = new THREE.Group();
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(3, 1.2, 6), new THREE.MeshStandardMaterial({ color: 0x6d4c41 }));
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 2.2), new THREE.MeshStandardMaterial({ color: 0xeeeeee }));
+        cabin.position.set(0, 1.2, -0.5);
+        boat.add(hull, cabin);
+        scene.add(boat);
+
+        const posAttr = waterGeo.attributes.position;
+        let clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = clock.getElapsedTime();
+            for (let i = 0; i < posAttr.count; i++) {
+                const x = posAttr.getX(i);
+                const z = posAttr.getZ(i);
+                posAttr.setY(i, Math.sin(x * 0.3 + t * 2) * 0.35 + Math.cos(z * 0.25 + t * 1.5) * 0.35);
+            }
+            posAttr.needsUpdate = true;
+            boat.position.y = Math.sin(t * 2) * 0.25;
+            boat.rotation.z = Math.sin(t * 1.5) * 0.06;
+            boat.rotation.x = Math.cos(t * 1.8) * 0.04;
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>

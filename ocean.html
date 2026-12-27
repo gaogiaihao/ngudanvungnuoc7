@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đại Dương 3D - Câu Cá</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; user-select: none; }
+        body { overflow: hidden; background: #001e3c; color: white; }
+        #game-canvas { position: fixed; inset: 0; z-index: 1; }
+        #game-canvas canvas { display: block; }
+
+        .hud-top { position: fixed; top: 15px; left: 15px; right: 15px; z-index: 10; display: flex; justify-content: space-between; gap: 10px; pointer-events: none; flex-wrap: wrap; }
+        .hud-panel { background: rgba(10,25,47,0.85); border: 1px solid #4fc3f7; padding: 10px 18px; border-radius: 10px; display: flex; gap: 15px; align-items: center; pointer-events: auto; backdrop-filter: blur(6px); }
+        .hud-panel b { color: #ffd54f; }
+        select, button { padding: 8px 12px; border-radius: 6px; border: none; font-weight: bold; cursor: pointer; }
+        select { background: #102a43; color: #4fc3f7; border: 1px solid #4fc3f7; }
+        .btn-nav { background: #0288d1; color: white; }
+        .btn-nav:hover { background: #03a9f4; }
+        .btn-port { background: #ff9800; color: #1a1a1a; }
+        .btn-port:hover { background: #ffb74d; }
+
+        .hud-bottom { position: fixed; bottom: 25px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(90vw, 520px); }
+        #status-msg { background: rgba(0,0,0,0.7); padding: 8px 18px; border-radius: 20px; color: #80deea; text-align: center; font-size: 0.95rem; }
+        #btn-cast { padding: 14px 40px; font-size: 1.15rem; border-radius: 40px; background: linear-gradient(45deg, #00e676, #00b0ff); color: #00251a; width: 100%; box-shadow: 0 6px 20px rgba(0,200,255,0.35); transition: transform .15s; }
+        #btn-cast:hover:not(:disabled) { transform: translateY(-2px); }
+        #btn-cast:disabled { background: #546e7a; color: #cfd8dc; cursor: not-allowed; box-shadow: none; }
+
+        #minigame-box, #catch-popup { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 25; width: min(92vw, 400px); background: rgba(13,27,42,0.97); border: 2px solid #ff5252; border-radius: 14px; padding: 22px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.7); }
+        #catch-popup { border-color: #ffd54f; }
+        .bar-box { width: 100%; height: 26px; background: #263238; border-radius: 13px; margin: 12px 0; position: relative; overflow: hidden; border: 1px solid #90a4ae; }
+        #safe-zone { position: absolute; top: 0; bottom: 0; background: rgba(0,230,118,0.4); border-left: 2px solid #00e676; border-right: 2px solid #00e676; }
+        #tension-marker { position: absolute; top: -3px; bottom: -3px; width: 8px; margin-left: -4px; background: #ffd700; border-radius: 3px; box-shadow: 0 0 10px #ffd700; }
+        #catch-progress-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #00b0ff, #00e676); transition: width .05s linear; }
+        .btn-pull { width: 100%; padding: 12px; font-size: 1.05rem; background: #ff1744; color: white; margin-top: 8px; border-radius: 8px; }
+        .btn-pull:active { background: #d50000; }
+        #popup-fish-name { font-size: 1.2rem; font-weight: bold; margin: 8px 0; color: #fff; }
+        #popup-fish-info { color: #b0bec5; margin-bottom: 15px; }
+        .popup-actions { display: flex; gap: 10px; justify-content: center; }
+    </style>
+    <!-- Three.js chạy cục bộ để trang luôn hiển thị 3D kể cả khi không có mạng -->
+    <script src="three.min.js"></script>
+    <script src="state.js"></script>
+</head>
+<body>
+    <div id="game-canvas"></div>
+
+    <div class="hud-top">
+        <div class="hud-panel">
+            <span>💰 <b id="hud-money">$0</b></span>
+            <span>🐟 Khoang: <b id="hud-inv">0</b></span>
+            <span>🚢 <b id="hud-boat"></b></span>
+            <select id="zone-select" onchange="changeZone(this.value)"></select>
+        </div>
+        <div class="hud-panel">
+            <button class="btn-nav" onclick="location.href='deck.html'">🧭 Boong Tàu</button>
+            <button class="btn-nav" onclick="location.href='kitchen.html'">🔪 Nhà Bếp</button>
+            <button class="btn-port" onclick="location.href='port.html'">⚓ Cảng</button>
+        </div>
+    </div>
+
+    <div class="hud-bottom">
+        <div id="status-msg">Dùng WASD / phím mũi tên để lái thuyền, nhấn SPACE để quăng cần!</div>
+        <button id="btn-cast" onclick="handleCastButton()">🎣 Quăng Cần Câu</button>
+    </div>
+
+    <div id="minigame-box">
+        <h3 id="mg-title" style="color:#ff5252;">🔥 CÁ LỚN CẮN CÂU!</h3>
+        <p style="font-size:0.9rem;margin-top:5px;color:#b0bec5;">Giữ vạch vàng trong vùng xanh bằng cách KÉO DÂY (hoặc giữ SPACE)!</p>
+        <div class="bar-box"><div id="safe-zone"></div><div id="tension-marker"></div></div>
+        <div class="bar-box" style="height:14px;"><div id="catch-progress-bar"></div></div>
+        <button class="btn-pull" id="btn-pull">🔥 KÉO DÂY! (SPACE)</button>
+    </div>
+
+    <div id="catch-popup">
+        <h3 style="color:#ffd54f;">🎉 CÂU THÀNH CÔNG!</h3>
+        <p id="popup-fish-name"></p>
+        <p id="popup-fish-info"></p>
+        <div class="popup-actions">
+            <button class="btn-nav" onclick="closePopup()">Câu Tiếp</button>
+            <button class="btn-port" onclick="location.href='kitchen.html'">Cạo Vảy Ngay</button>
+        </div>
+    </div>
+
+<script>
+/* =========================================================
+   1. TRẠNG THÁI GAME + HUD
+   ========================================================= */
+const state = getGameState();
+const boatInfo = BOATS[state.boatLevel - 1];
+const zData = ZONES[state.zone];
+
+function updateHUD() {
+    document.getElementById("hud-money").innerText = "$" + state.money;
+    document.getElementById("hud-inv").innerText = state.inventory.length;
+    document.getElementById("hud-boat").innerText = boatInfo.name;
+    const sel = document.getElementById("zone-select");
+    sel.innerHTML = "";
+    for (let z = 1; z <= 7; z++) {
+        const opt = document.createElement("option");
+        opt.value = z;
+        opt.text = ZONES[z].name
+            + (z > boatInfo.maxZone ? " (Khóa)" : (z === 5 && !state.hasAlgaePlow ? " (Cần Cày Tảo)" : ""));
+        if (z === state.zone) opt.selected = true;
+        sel.appendChild(opt);
+    }
+}
+updateHUD();
+
+function changeZone(z) {
+    z = parseInt(z);
+    if (z > boatInfo.maxZone) { alert("Cần nâng cấp Thuyền ở Cảng!"); updateHUD(); return; }
+    if (z === 5 && !state.hasAlgaePlow) { alert("Cần mua Lưỡi Cày Tảo ở Cảng để qua Vùng 5!"); updateHUD(); return; }
+    state.zone = z;
+    saveGameState(state);
+    location.reload();
+}
+
+/* =========================================================
+   2. RENDERER / SCENE / CAMERA / ÁNH SÁNG
+   ========================================================= */
+const container = document.getElementById("game-canvas");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(zData.fogColor);
+scene.fog = new THREE.FogExp2(zData.fogColor, 0.014);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1200);
+camera.position.set(0, 9, 16);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+container.appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x0a2a44, 1.0);
+scene.add(hemi);
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const sun = new THREE.DirectionalLight(0xfff9c4, 1.6);
+sun.position.set(30, 60, 20);
+scene.add(sun);
+
+/* =========================================================
+   3. MẶT NƯỚC + HÀM SÓNG DÙNG CHUNG
+   ========================================================= */
+const waterColor = new THREE.Color(zData.waterColor);
+
+/** Độ cao sóng tại (x, z) ở thời điểm t - dùng cho cả lưới nước lẫn thuyền. */
+function waveHeight(x, z, t) {
+    return Math.sin(x * 0.18 + t * 1.8) * 0.35
+         + Math.cos(z * 0.22 + t * 1.4) * 0.30
+         + Math.sin((x + z) * 0.09 + t * 0.9) * 0.22;
+}
+
+const WATER_SIZE = 400, WATER_SEG = 64;
+const waterGeo = new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEG, WATER_SEG);
+waterGeo.rotateX(-Math.PI / 2);
+const water = new THREE.Mesh(waterGeo, new THREE.MeshPhongMaterial({
+    color: waterColor,
+    shininess: 110,
+    specular: 0x88ddff,
+    flatShading: true,
+    transparent: true,
+    opacity: 0.95
+}));
+water.position.y = 0;
+scene.add(water);
+
+// Đáy biển tối phía dưới để mặt nước trông có chiều sâu
+const seabed = new THREE.Mesh(
+    new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE),
+    new THREE.MeshBasicMaterial({ color: waterColor.clone().multiplyScalar(0.35) })
+);
+seabed.rotation.x = -Math.PI / 2;
+seabed.position.y = -14;
+scene.add(seabed);
+
+const posAttr = waterGeo.attributes.position;
+
+/* =========================================================
+   4. MÔ HÌNH 3D CỦA THUYỀN
+   ========================================================= */
+const HULL_COLORS = [0x8d5524, 0x607d8b, 0x1565c0, 0xb71c1c];
+
+function buildBoat(hullColor) {
+    const group = new THREE.Group();
+
+    const woodMat  = new THREE.MeshStandardMaterial({ color: hullColor, roughness: 0.8, metalness: 0.12 });
+    const deckMat  = new THREE.MeshStandardMaterial({ color: 0xc9a36e, roughness: 0.95 });
+    const trimMat  = new THREE.MeshStandardMaterial({ color: 0x6d4c2f, roughness: 0.85 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.55 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x4fc3f7, roughness: 0.15, metalness: 0.5, transparent: true, opacity: 0.75 });
+
+    /* --- Thân tàu: mũi nhọn hướng -Z, đuôi phẳng +Z --- */
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(0, 3.1);
+    hullShape.quadraticCurveTo(1.5, 1.6, 1.45, -0.2);
+    hullShape.lineTo(1.25, -2.8);
+    hullShape.quadraticCurveTo(0, -3.2, -1.25, -2.8);
+    hullShape.lineTo(-1.45, -0.2);
+    hullShape.quadraticCurveTo(-1.5, 1.6, 0, 3.1);
+
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+        depth: 1.0, bevelEnabled: true, bevelSize: 0.16, bevelThickness: 0.16, bevelSegments: 2
+    });
+    hullGeo.rotateX(-Math.PI / 2);   // y của shape -> -z  => mũi tàu nằm ở z = -3.1
+    const hull = new THREE.Mesh(hullGeo, woodMat);
+    hull.position.y = -0.85;
+    group.add(hull);
+
+    /* --- Viền mép trên + boong --- */
+    const rim = new THREE.Mesh(hullGeo.clone(), trimMat);
+    rim.scale.set(1.025, 1, 1.025);
+    rim.position.y = -0.9;
+    group.add(rim);
+
+    const deck = new THREE.Mesh(new THREE.ExtrudeGeometry(hullShape, { depth: 0.1, bevelEnabled: false }), deckMat);
+    deck.geometry.rotateX(-Math.PI / 2);
+    deck.position.y = 0.3;
+    deck.scale.set(0.94, 1, 0.94);
+    group.add(deck);
+
+    /* --- Ca-bin --- */
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 1.8), whiteMat);
+    cabin.position.set(0, 0.92, 1.0);
+    group.add(cabin);
+
+    const windowMat = glassMat;
+    const winFront = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 0.06), windowMat);
+    winFront.position.set(0, 1.12, 0.09);
+    group.add(winFront);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.65, 0.7, 4), new THREE.MeshStandardMaterial({ color: 0x0c5365, roughness: 0.7 }));
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(0, 1.85, 1.0);
+    group.add(roof);
+
+    /* --- Lan can hai bên --- */
+    for (let side = -1; side <= 1; side += 2) {
+        for (let i = 0; i < 4; i++) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), trimMat);
+            post.position.set(side * 1.28, 0.68, -2.2 + i * 0.75);
+            group.add(post);
+        }
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.6), trimMat);
+        rail.position.set(side * 1.28, 1.05, -1.1);
+        group.add(rail);
+    }
+
+    /* --- Cột buồm + cờ --- */
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 8), trimMat);
+    mast.position.set(0, 1.9, 2.1);
+    group.add(mast);
+
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.55, 8, 2), new THREE.MeshStandardMaterial({ color: 0xff5252, side: THREE.DoubleSide }));
+    flag.position.set(0.52, 3.15, 2.1);
+    group.add(flag);
+    group.userData.flag = flag;
+
+    /* --- Đèn hậu --- */
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffeb3b, emissive: 0xffeb3b, emissiveIntensity: 1.4 }));
+    lamp.position.set(0, 1.7, 2.1);
+    group.add(lamp);
+
+    /* --- Lưỡi cày tảo (nếu đã mua) --- */
+    if (state.hasAlgaePlow) {
+        const plow = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.2, 4), new THREE.MeshStandardMaterial({ color: 0xffb300, metalness: 0.6, roughness: 0.3 }));
+        plow.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
+        plow.position.set(0, -0.3, -4.0);
+        group.add(plow);
+    }
+
+    return group;
+}
+
+const boat = buildBoat(HULL_COLORS[state.boatLevel - 1]);
+boat.position.set(0, 0, 0);
+scene.add(boat);
+
+/* --- Cần câu gắn trên thuyền --- */
+const rodPivot = new THREE.Group();
+rodPivot.position.set(0.85, 0.75, -1.9);
+boat.add(rodPivot);
+
+const rodMat = new THREE.MeshStandardMaterial({ color: state.rodLevel >= 3 ? 0xffd700 : 0xd84315, roughness: 0.5, metalness: 0.3 });
+const rodMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.075, 4.0, 8), rodMat);
+rodMesh.position.set(0, 1.7, -0.75);
+rodMesh.rotation.x = -Math.PI / 5;
+rodPivot.add(rodMesh);
+
+// Tay quay cần câu
+const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.22, 10), new THREE.MeshStandardMaterial({ color: 0x37474f, metalness: 0.8, roughness: 0.3 }));
+reel.rotation.z = Math.PI / 2;
+reel.position.set(0.15, 0.5, -0.2);
+rodPivot.add(reel);
+
+/* =========================================================
+   5. PHAO, DÂY CÂU, CÁ ĐANG KÉO
+   ========================================================= */
+const bobber = new THREE.Group();
+const bobberTop = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), new THREE.MeshStandardMaterial({ color: 0xff1744 }));
+bobberTop.scale.y = 0.8;
+const bobberBottom = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+bobberBottom.scale.y = 0.8;
+bobberBottom.position.y = -0.2;
+bobber.add(bobberTop, bobberBottom);
+const bobberStick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 6), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+bobberStick.position.y = 0.28;
+bobber.add(bobberStick);
+bobber.visible = false;
+scene.add(bobber);
+
+const LINE_POINTS = 16;
+const lineGeo = new THREE.BufferGeometry();
+lineGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(LINE_POINTS * 3), 3));
+const fishingLine = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+fishingLine.visible = false;
+scene.add(fishingLine);
+
+const hookedFish = new THREE.Group();
+const hookedBody = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0xff7043, roughness: 0.4, metalness: 0.3 }));
+hookedBody.rotation.x = Math.PI / 2;
+const hookedTail = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 4), hookedBody.material);
+hookedTail.rotation.x = -Math.PI / 2;
+hookedTail.position.z = 0.9;
+hookedFish.add(hookedBody, hookedTail);
+hookedFish.visible = false;
+scene.add(hookedFish);
+
+/* =========================================================
+   6. ĐÀN CÁ BƠI DƯỚI NƯỚC
+   ========================================================= */
+const fishSchool = new THREE.Group();
+scene.add(fishSchool);
+const seaFish = [];
+for (let i = 0; i < 16; i++) {
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(0.08 + Math.random() * 0.12, 0.7, 0.6), roughness: 0.45, metalness: 0.25 });
+    const f = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), mat);
+    body.scale.set(1.6, 0.7, 0.8);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.45, 4), mat);
+    tail.rotation.z = Math.PI / 2;
+    tail.position.x = -0.55;
+    f.add(body, tail);
+    f.scale.setScalar(0.6 + Math.random() * 0.9);
+    f.userData = {
+        radius: 5 + Math.random() * 20,
+        angle: Math.random() * Math.PI * 2,
+        speed: (0.25 + Math.random() * 0.45) * (Math.random() < 0.5 ? 1 : -1),
+        depth: -1.6 - Math.random() * 3,
+        wobble: Math.random() * 10
+    };
+    fishSchool.add(f);
+    seaFish.push(f);
+}
+
+/* =========================================================
+   7. VỆT NƯỚC (WAKE) + BỌT TUNG TÓE
+   ========================================================= */
+const wakePool = [];
+for (let i = 0; i < 30; i++) {
+    const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.7, 18),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.visible = false;
+    ring.userData.life = 0;
+    scene.add(ring);
+    wakePool.push(ring);
+}
+let wakeCursor = 0, wakeTimer = 0;
+
+function spawnWake(x, z, scale = 1, tint = 0xffffff) {
+    const ring = wakePool[wakeCursor];
+    wakeCursor = (wakeCursor + 1) % wakePool.length;
+    ring.position.set(x, 0.06, z);
+    ring.scale.setScalar(scale);
+    ring.material.color.setHex(tint);
+    ring.material.opacity = 0.65;
+    ring.visible = true;
+    ring.userData.life = 1;
+}
+
+function updateWake(dt) {
+    for (const ring of wakePool) {
+        if (ring.userData.life <= 0) continue;
+        ring.userData.life -= dt * 0.9;
+        if (ring.userData.life <= 0) { ring.visible = false; ring.material.opacity = 0; continue; }
+        const grow = 1 + (1 - ring.userData.life) * 2.2;
+        ring.scale.setScalar(ring.scale.x + dt * 2.2 * grow * 0.3);
+        ring.material.opacity = ring.userData.life * 0.6;
+    }
+}
+
+/* =========================================================
+   8. ĐIỀU KHIỂN BÀN PHÍM / CHUỘT
+   ========================================================= */
+const keys = {};
+let pullHeld = false;
+
+window.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+    if (e.code === "Space") {
+        e.preventDefault();
+        if (fishingState === "MINIGAME") pullHeld = true;
+        else if (!e.repeat) handleCastButton();
+    }
+});
+window.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+    if (e.code === "Space") pullHeld = false;
+});
+
+const pullBtn = document.getElementById("btn-pull");
+pullBtn.addEventListener("mousedown", () => pullHeld = true);
+pullBtn.addEventListener("touchstart", e => { e.preventDefault(); pullHeld = true; }, { passive: false });
+window.addEventListener("mouseup", () => pullHeld = false);
+window.addEventListener("touchend", () => pullHeld = false);
+
+/* =========================================================
+   9. MÁY TRẠNG THÁI CÂU CÁ
+   ========================================================= */
+let fishingState = "IDLE";   // IDLE -> CASTING -> WAITING -> BITING -> MINIGAME -> REELING
+let biteTimer = 0, currentFish = null, animProg = 0;
+let tension = 50, catchProg = 30, safePos = 35, safeWidth = 30;
+let castFrom = new THREE.Vector3(), castTo = new THREE.Vector3();
+
+const castBtn = document.getElementById("btn-cast");
+const statusMsg = document.getElementById("status-msg");
+
+function setStatus(text) { statusMsg.innerText = text; }
+
+function handleCastButton() {
+    if (fishingState === "IDLE") {
+        fishingState = "CASTING";
+        animProg = 0;
+        castBtn.disabled = true;
+        setStatus("Đang quăng cần...");
+        // Điểm rơi phao: phía trước mũi thuyền
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(boat.quaternion);
+        castTo.copy(boat.position).addScaledVector(forward, 12 + Math.random() * 4);
+        castTo.y = 0;
+        castFrom.copy(getRodTip());
+    } else if (fishingState === "WAITING") {
+        resetFishing();
+        setStatus("Đã thu cần. Nhấn SPACE để quăng lại!");
+    } else if (fishingState === "BITING") {
+        startEncounter();
+    }
+}
+
+function getRodTip() {
+    boat.updateMatrixWorld(true);
+    return rodPivot.localToWorld(new THREE.Vector3(0, 3.6, -1.9));
+}
+
+function resetFishing() {
+    fishingState = "IDLE";
+    bobber.visible = false;
+    fishingLine.visible = false;
+    hookedFish.visible = false;
+    rodPivot.rotation.set(0, 0, 0);
+    pullHeld = false;
+    castBtn.disabled = false;
+    castBtn.innerText = "🎣 Quăng Cần Câu";
+}
+
+function startEncounter() {
+    const pool = ZONES[state.zone].fish;
+    const tpl = pool[Math.floor(Math.random() * pool.length)];
+    const w = +(tpl.minW + Math.random() * (tpl.maxW - tpl.minW)).toFixed(1);
+    currentFish = {
+        id: Date.now(), name: tpl.name, zone: state.zone, weight: w,
+        basePrice: Math.round(tpl.price * (1 + w / 50)),
+        scaleHardness: tpl.hardness, descaled: false, scratched: false,
+        color: tpl.color, isBig: tpl.isBig, isBoss: tpl.isBoss || false
+    };
+
+    if (currentFish.isBig || state.zone >= 3) {
+        fishingState = "MINIGAME";
+        tension = 50;
+        catchProg = 25;
+        safePos = 35;
+        safeWidth = Math.max(18, 34 + state.rodLevel * 4 - state.zone * 2);
+        document.getElementById("safe-zone").style.width = safeWidth + "%";
+        document.getElementById("mg-title").innerText = "🔥 ĐẤU VỚI " + currentFish.name.toUpperCase();
+        document.getElementById("minigame-box").style.display = "block";
+        castBtn.disabled = true;
+        setStatus("Giữ vạch vàng trong vùng xanh!");
+    } else {
+        startReeling();
+    }
+}
+
+function startReeling() {
+    document.getElementById("minigame-box").style.display = "none";
+    fishingState = "REELING";
+    animProg = 0;
+    hookedFish.material; // no-op
+    hookedBody.material.color.set(currentFish.color);
+    hookedTail.material.color.set(currentFish.color);
+    const s = currentFish.isBoss ? 2.6 : (currentFish.isBig ? 1.5 : 0.85);
+    hookedFish.scale.setScalar(s);
+    hookedFish.position.copy(bobber.position);
+    hookedFish.visible = true;
+    setStatus("Đang kéo cá lên...");
+}
+
+/* =========================================================
+   10. VÒNG LẶP CHÍNH
+   ========================================================= */
+const clock = new THREE.Clock();
+const camTarget = new THREE.Vector3();
+const lookTarget = new THREE.Vector3();
+let manualCamAngle = 0;
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.getElapsedTime();
+
+    /* --- Sóng nước --- */
+    for (let i = 0; i < posAttr.count; i++) {
+        const x = posAttr.getX(i), z = posAttr.getZ(i);
+        posAttr.setY(i, waveHeight(x, z, t));
+    }
+    posAttr.needsUpdate = true;
+    waterGeo.computeVertexNormals();
+
+    /* --- Lái thuyền --- */
+    const speed = (8 + state.engineLevel * 3.5) * dt;
+    let moving = false;
+
+    if (fishingState === "IDLE" || fishingState === "WAITING") {
+        if (keys["w"] || keys["arrowup"])    { boat.translateZ(-speed); moving = true; }
+        if (keys["s"] || keys["arrowdown"])  { boat.translateZ(speed * 0.6); moving = true; }
+        if (keys["a"] || keys["arrowleft"])  { boat.rotation.y += 1.8 * dt; }
+        if (keys["d"] || keys["arrowright"]) { boat.rotation.y -= 1.8 * dt; }
+    }
+
+    // Giữ thuyền trong vùng biển có lưới nước
+    const limit = WATER_SIZE / 2 - 20;
+    boat.position.x = THREE.MathUtils.clamp(boat.position.x, -limit, limit);
+    boat.position.z = THREE.MathUtils.clamp(boat.position.z, -limit, limit);
+
+    // Thuyền nhấp nhô theo sóng + nghiêng theo hướng sóng
+    const waveHere = waveHeight(boat.position.x, boat.position.z, t);
+    boat.position.y = waveHere + 0.1;
+    const ahead = waveHeight(boat.position.x, boat.position.z - 2, t);
+    const right = waveHeight(boat.position.x + 2, boat.position.z, t);
+    boat.rotation.x = THREE.MathUtils.lerp(boat.rotation.x, (ahead - waveHere) * 0.35, 0.1);
+    boat.rotation.z = THREE.MathUtils.lerp(boat.rotation.z, (right - waveHere) * 0.35, 0.1);
+    boat.updateMatrixWorld(true);
+
+    // Cờ phất
+    const flag = boat.userData.flag;
+    if (flag) flag.rotation.y = Math.sin(t * 4) * 0.35;
+
+    /* --- Vệt nước sau đuôi thuyền --- */
+    if (moving) {
+        wakeTimer -= dt;
+        if (wakeTimer <= 0) {
+            wakeTimer = 0.1;
+            const stern = new THREE.Vector3(0, 0, 3.2).applyMatrix4(boat.matrixWorld);
+            spawnWake(stern.x, stern.z, 0.7);
+        }
+    }
+    updateWake(dt);
+
+    /* --- Đàn cá bơi --- */
+    fishSchool.position.x = THREE.MathUtils.lerp(fishSchool.position.x, boat.position.x, 0.02);
+    fishSchool.position.z = THREE.MathUtils.lerp(fishSchool.position.z, boat.position.z, 0.02);
+    for (const f of seaFish) {
+        const u = f.userData;
+        u.angle += u.speed * dt * 0.5;
+        const x = Math.cos(u.angle) * u.radius;
+        const z = Math.sin(u.angle) * u.radius;
+        f.position.set(x, u.depth + Math.sin(t * 1.5 + u.wobble) * 0.25, z);
+        const vx = -Math.sin(u.angle) * Math.sign(u.speed);
+        const vz = Math.cos(u.angle) * Math.sign(u.speed);
+        f.rotation.y = Math.atan2(-vz, vx);
+        f.rotation.z = Math.sin(t * 6 + u.wobble) * 0.12;
+    }
+
+    /* --- Camera bám theo thuyền --- */
+    camTarget.set(0, 8.5, 15).applyMatrix4(boat.matrixWorld);
+    camera.position.lerp(camTarget, 0.06);
+    lookTarget.set(0, 1.2, -5).applyMatrix4(boat.matrixWorld);
+    camera.lookAt(lookTarget);
+
+    /* --- Trạng thái câu cá --- */
+    const rodTip = getRodTip();
+
+    if (fishingState === "CASTING") {
+        animProg += dt * 2.6;
+        rodPivot.rotation.x = Math.sin(Math.min(animProg, 1) * Math.PI) * 0.9 - 0.35;
+
+        const p = Math.min(animProg, 1);
+        bobber.position.lerpVectors(castFrom, castTo, p);
+        bobber.position.y = THREE.MathUtils.lerp(castFrom.y, 0, p) + Math.sin(p * Math.PI) * 5.5;
+        bobber.visible = fishingLine.visible = true;
+
+        if (animProg >= 1) {
+            fishingState = "WAITING";
+            rodPivot.rotation.x = -0.18;
+            bobber.position.y = waveHeight(castTo.x, castTo.z, t);
+            spawnWake(castTo.x, castTo.z, 1.4);
+            biteTimer = 2 + Math.random() * 3;
+            castBtn.disabled = false;
+            castBtn.innerText = "⏳ Đang đợi cá... (nhấn để thu cần)";
+            setStatus("Chờ cá cắn câu...");
+        }
+    } else if (fishingState === "WAITING") {
+        bobber.position.y = waveHeight(bobber.position.x, bobber.position.z, t) + Math.sin(t * 4) * 0.08;
+        if ((biteTimer -= dt) <= 0) {
+            fishingState = "BITING";
+            biteTimer = 2.2;
+            spawnWake(bobber.position.x, bobber.position.z, 1.0);
+            castBtn.innerText = "⚡ GIẬT CẦN NGAY!";
+            setStatus("❗ CÁ CẮN CÂU! Nhấn SPACE thật nhanh!");
+        }
+    } else if (fishingState === "BITING") {
+        bobber.position.y = -0.35 + Math.sin(t * 25) * 0.15;
+        rodPivot.rotation.z = Math.sin(t * 30) * 0.08;
+        if ((biteTimer -= dt) <= 0) {
+            resetFishing();
+            setStatus("Cá chạy mất rồi! Thử lại nhé.");
+        }
+    } else if (fishingState === "MINIGAME") {
+        // Vạch vàng: kéo lên khi giữ chuột/SPACE, tụt xuống khi thả
+        tension += (pullHeld ? (30 + state.rodLevel * 2) : -(16 + state.zone * 1.5)) * dt;
+        tension = THREE.MathUtils.clamp(tension, 0, 100);
+
+        // Vùng xanh trôi qua trôi lại
+        safePos += Math.sin(t * 1.7) * 22 * dt;
+        safePos = THREE.MathUtils.clamp(safePos, 2, 98 - safeWidth);
+
+        const inside = tension >= safePos && tension <= safePos + safeWidth;
+        catchProg += (inside ? (20 + state.rodLevel * 2) : -(13 + state.zone * 1.5)) * dt;
+        catchProg = THREE.MathUtils.clamp(catchProg, 0, 100);
+
+        document.getElementById("safe-zone").style.left = safePos + "%";
+        document.getElementById("tension-marker").style.left = tension + "%";
+        document.getElementById("catch-progress-bar").style.width = catchProg + "%";
+
+        rodPivot.rotation.z = Math.sin(t * 20) * 0.15;
+
+        if (tension <= 0.5 || catchProg <= 0) {
+            document.getElementById("minigame-box").style.display = "none";
+            resetFishing();
+            setStatus("💥 Đứt dây! Hãy nâng cấp Cần Câu ở Cảng.");
+        } else if (catchProg >= 100) {
+            startReeling();
+        }
+    } else if (fishingState === "REELING") {
+        animProg += dt * 1.3;
+        rodPivot.rotation.x = 0.5;
+        const target = boat.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+        hookedFish.position.lerpVectors(bobber.position, target, Math.min(animProg, 1));
+        hookedFish.position.y += Math.sin(animProg * Math.PI) * 4.5;
+        hookedFish.rotation.x += dt * 6;
+
+        if (animProg >= 1) {
+            state.inventory.push(currentFish);
+            if (currentFish.isBoss) state.bossCaught = true;
+            saveGameState(state);
+            updateHUD();
+
+            document.getElementById("popup-fish-name").innerText = currentFish.name;
+            document.getElementById("popup-fish-info").innerText =
+                currentFish.weight + " kg • Vảy cấp " + currentFish.scaleHardness + " • Giá $" + currentFish.basePrice;
+            document.getElementById("catch-popup").style.display = "block";
+            spawnWake(boat.position.x, boat.position.z, 1.8);
+            resetFishing();
+        }
+    }
+
+    /* --- Dây câu: đường cong võng xuống --- */
+    if (fishingLine.visible) {
+        const end = (fishingState === "REELING") ? hookedFish.position : bobber.position;
+        const arr = lineGeo.attributes.position.array;
+        for (let i = 0; i < LINE_POINTS; i++) {
+            const k = i / (LINE_POINTS - 1);
+            const sag = Math.sin(k * Math.PI) * 1.1;
+            arr[i * 3]     = THREE.MathUtils.lerp(rodTip.x, end.x, k);
+            arr[i * 3 + 1] = THREE.MathUtils.lerp(rodTip.y, end.y, k) - sag;
+            arr[i * 3 + 2] = THREE.MathUtils.lerp(rodTip.z, end.z, k);
+        }
+        lineGeo.attributes.position.needsUpdate = true;
+    }
+
+    renderer.render(scene, camera);
+}
+
+function closePopup() {
+    document.getElementById("catch-popup").style.display = "none";
+}
+
+window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>    <!-- 1. Gọi thư viện Three.js trước -->
+    <script src="three.min.js"></script>
+    
+    <!-- 2. Gọi dữ liệu game state.js -->
+    <script src="state.js"></script>
+    
+    <!-- 3. Gọi file đồ họa 3D mới vừa lưu -->
+    <script src="scene3d.js"></script>
+</body>
+
+</html>
+

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Cảng Biển 3D - Chợ Cá & Xưởng Nâng Cấp</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { overflow: hidden; background: #1b263b; color: white; }
+        #port-canvas { position: fixed; inset: 0; z-index: 1; }
+        .wrapper { position: relative; z-index: 10; height: 100vh; display: flex; flex-direction: column; padding: 20px; gap: 15px; pointer-events: none; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: rgba(13, 27, 42, 0.9); border: 1px solid #ffb74d; padding: 12px 22px; border-radius: 12px; pointer-events: auto; }
+        .header b { color: #ffd54f; font-size: 1.2rem; }
+        .shop-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 20px; flex: 1; overflow: hidden; pointer-events: auto; }
+        .panel { background: rgba(13, 27, 42, 0.9); border: 1px solid #4fc3f7; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; overflow-y: auto; }
+        .item-row { background: rgba(255,255,255,0.07); padding: 12px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        button { padding: 9px 16px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-buy { background: #ff9800; color: black; }
+        .btn-buy:disabled { background: #455a64; color: #90a4ae; cursor: not-allowed; }
+        .btn-sell { background: #00e676; color: #00251a; font-size: 1.05rem; width: 100%; padding: 12px; margin-top: auto; }
+        .btn-nav { background: #0288d1; color: white; }
+    </style>
+    <script>
+    document.write('<scr' + 'ipt src="https://' + 'https://cloudflare.com"></scr' + 'ipt>');
+</script>
+
+
+
+    <script src="state.js"></script>
+</head>
+<body>
+    <div id="port-canvas"></div>
+    <div class="wrapper">
+        <div class="header">
+            <div>⚓ <b>CẢNG BIỂN GIAO THƯƠNG</b> &nbsp;|&nbsp; Tiền hiện có: <b id="port-money">$0</b></div>
+            <div style="display:flex; gap:10px;">
+                <button class="btn-nav" onclick="location.href='kitchen.html'">🔪 Nhà Bếp</button>
+                <button class="btn-nav" onclick="location.href='deck.html'">🧭 Boong Tàu</button>
+                <button class="btn-buy" onclick="location.href='ocean.html'">⛵ Ra Khơi</button>
+            </div>
+        </div>
+
+        <div class="shop-grid">
+            <!-- Cột trái: Bán cá -->
+            <div class="panel">
+                <h3 style="color:#00e676; margin-bottom:10px;">💰 Chợ Thu Mua Hải Sản</h3>
+                <p style="font-size:0.85rem; color:#b0bec5; margin-bottom:12px;">Cá đã cạo sạch vảy được <b>+30% giá</b>. Cá bị dao cùn làm xước giảm <b>-40% giá</b>.</p>
+                <div id="sell-list" style="flex:1; overflow-y:auto;"></div>
+                <button class="btn-sell" id="btn-sell-all" onclick="sellAllFish()">💵 Bán Toàn Bộ Cá ($0)</button>
+            </div>
+
+            <!-- Cột phải: Nâng cấp trang bị -->
+            <div class="panel">
+                <h3 style="color:#ffb74d; margin-bottom:12px;">🛠️ Xưởng Rèn Dao & Đóng Tàu</h3>
+                <div id="upgrade-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let state = getGameState();
+
+        function calcFishPrice(f) {
+            let mult = 1.0;
+            if (f.descaled) {
+                mult = f.scratched ? 0.6 : 1.3;
+            }
+            return Math.round(f.basePrice * mult);
+        }
+
+        function renderPort() {
+            document.getElementById("port-money").innerText = "$" + state.money;
+
+            // 1. Danh sách cá bán
+            const sellEl = document.getElementById("sell-list");
+            sellEl.innerHTML = "";
+            let totalVal = 0;
+            if (state.inventory.length === 0) {
+                sellEl.innerHTML = "<p style='color:#78909c;'>Không có cá để bán.</p>";
+            } else {
+                state.inventory.forEach(f => {
+                    const price = calcFishPrice(f);
+                    totalVal += price;
+                    const note = f.descaled ? (f.scratched ? "<span style='color:#ff5252'>Bị xước (-40%)</span>" : "<span style='color:#00e676'>Sạch đẹp (+30%)</span>") : "<span style='color:#ffd54f'>Chưa cạo vảy</span>";
+                    sellEl.innerHTML += `<div class="item-row"><div><b>${f.name}</b> (${f.weight}kg)<br><small>${note}</small></div><b>$${price}</b></div>`;
+                });
+            }
+            const sellBtn = document.getElementById("btn-sell-all");
+            sellBtn.innerText = `💵 Bán Toàn Bộ Cá ($${totalVal})`;
+            sellBtn.disabled = state.inventory.length === 0;
+
+            // 2. Danh sách nâng cấp
+            const upEl = document.getElementById("upgrade-list");
+            upEl.innerHTML = "";
+
+            // Nâng cấp Dao
+            const nextKnife = KNIVES[state.knifeLevel];
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>🔪 Nâng Cấp Dao (${KNIVES[state.knifeLevel - 1].name})</b><br>
+                    <small>${nextKnife ? `Tiếp theo: ${nextKnife.name} (Cạo vảy Cấp ${nextKnife.maxHardness})` : "Đã đạt cấp tối đa!"}</small></div>
+                    <button class="btn-buy" ${!nextKnife || state.money < nextKnife.price ? "disabled" : ""} onclick="buyUpgrade('knife')">
+                        ${nextKnife ? `Nâng Cấp ($${nextKnife.price})` : "MAX"}
+                    </button>
+                </div>`;
+
+            // Nâng cấp Thuyền
+            const nextBoat = BOATS[state.boatLevel];
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>🚢 Nâng Cấp Thuyền (${BOATS[state.boatLevel - 1].name})</b><br>
+                    <small>${nextBoat ? `Tiếp theo: ${nextBoat.name} (Mở khóa tới Vùng ${nextBoat.maxZone})` : "Đã đạt chiến hạm tối đa!"}</small></div>
+                    <button class="btn-buy" ${!nextBoat || state.money < nextBoat.price ? "disabled" : ""} onclick="buyUpgrade('boat')">
+                        ${nextBoat ? `Đóng Tàu ($${nextBoat.price})` : "MAX"}
+                    </button>
+                </div>`;
+
+            // Nâng cấp Động cơ
+            const engPrice = state.engineLevel * 200;
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>⚡ Động Cơ Tàu (Cấp ${state.engineLevel}/5)</b><br><small>Tăng tốc độ di chuyển trên mặt biển</small></div>
+                    <button class="btn-buy" ${state.engineLevel >= 5 || state.money < engPrice ? "disabled" : ""} onclick="buyUpgrade('engine')">
+                        ${state.engineLevel < 5 ? `Nâng Cấp ($${engPrice})` : "MAX"}
+                    </button>
+                </div>`;
+
+            // Nâng cấp Cần câu
+            const rodPrice = state.rodLevel * 250;
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>🎣 Cần Câu Chịu Lực (Cấp ${state.rodLevel}/5)</b><br><small>Mở rộng vùng xanh khi đấu minigame cá lớn</small></div>
+                    <button class="btn-buy" ${state.rodLevel >= 5 || state.money < rodPrice ? "disabled" : ""} onclick="buyUpgrade('rod')">
+                        ${state.rodLevel < 5 ? `Nâng Cấp ($${rodPrice})` : "MAX"}
+                    </button>
+                </div>`;
+
+            // Lưỡi Cày Tảo Vùng 5
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>🚜 Lưỡi Cày Tảo Biển</b><br><small>Bắt buộc để phá rừng tảo dày đặc ở Vùng 5</small></div>
+                    <button class="btn-buy" ${state.hasAlgaePlow || state.money < 900 ? "disabled" : ""} onclick="buyUpgrade('plow')">
+                        ${state.hasAlgaePlow ? "Đã Sở Hữu" : "Mua ($900)"}
+                    </button>
+                </div>`;
+
+            // Lưới đánh cá
+            upEl.innerHTML += `
+                <div class="item-row">
+                    <div><b>🕸️ Lưới Đánh Cá Phụ Trợ</b><br><small>Tăng sản lượng khai thác trên tàu</small></div>
+                    <button class="btn-buy" ${state.hasFishingNet || state.money < 600 ? "disabled" : ""} onclick="buyUpgrade('net')">
+                        ${state.hasFishingNet ? "Đã Sở Hữu" : "Mua ($600)"}
+                    </button>
+                </div>`;
+        }
+
+        function sellAllFish() {
+            let earned = 0;
+            state.inventory.forEach(f => earned += calcFishPrice(f));
+            state.money += earned;
+            state.inventory = [];
+            saveGameState(state);
+            renderPort();
+        }
+
+        function buyUpgrade(type) {
+            if (type === "knife") {
+                const item = KNIVES[state.knifeLevel];
+                if (item && state.money >= item.price) { state.money -= item.price; state.knifeLevel++; }
+            } else if (type === "boat") {
+                const item = BOATS[state.boatLevel];
+                if (item && state.money >= item.price) { state.money -= item.price; state.boatLevel++; }
+            } else if (type === "engine") {
+                const cost = state.engineLevel * 200;
+                if (state.engineLevel < 5 && state.money >= cost) { state.money -= cost; state.engineLevel++; }
+            } else if (type === "rod") {
+                const cost = state.rodLevel * 250;
+                if (state.rodLevel < 5 && state.money >= cost) { state.money -= cost; state.rodLevel++; }
+            } else if (type === "plow") {
+                if (!state.hasAlgaePlow && state.money >= 900) { state.money -= 900; state.hasAlgaePlow = true; }
+            } else if (type === "net") {
+                if (!state.hasFishingNet && state.money >= 600) { state.money -= 600; state.hasFishingNet = true; }
+            }
+            saveGameState(state);
+            renderPort();
+        }
+
+        renderPort();
+
+        // Cảnh 3D Cảng Biển nền
+        const scene = new THREE.Scene();
+
+scene.background = new THREE.Color(0x1b263b);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 6, 12);
+camera.lookAt(0, 0, 0);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById("port-canvas").appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const dock = new THREE.Mesh(new THREE.BoxGeometry(18, 0.8, 6), new THREE.MeshStandardMaterial({ color: 0x5d4037 }));
+dock.position.set(0, 0.2, -3);
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshBasicMaterial({ color: 0x0277bd }));
+sea.rotation.x = -Math.PI / 2;
+scene.add(dock, sea);
+function animate() {
+requestAnimationFrame(animate);
+renderer.render(scene, camera);
+}
+animate();
+    </script>
+</body>
+</html>
